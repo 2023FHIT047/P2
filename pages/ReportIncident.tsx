@@ -138,7 +138,7 @@ const ReportIncident: React.FC = () => {
   const analyzeIncidentWithAI = async (base64: string) => {
     setIsAnalyzing(true);
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+      const ai = new GoogleGenAI({ apiKey: "AIzaSyAgUUlCFA3LEsp2JaHe2rBQ8t-1Sk8Appc" });
       const response = await ai.models.generateContent({
         model: 'gemini-3-flash-preview',
         contents: { 
