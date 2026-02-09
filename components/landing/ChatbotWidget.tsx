@@ -96,7 +96,7 @@ const ChatbotWidget: React.FC = () => {
     setIsTyping(true);
 
     try {
-      const ai = new GoogleGenAI({ apiKey: "AIzaSyAk5sUHmSp0gJCt1RYRKhaLnGHfSva65LU" });
+      const ai = new GoogleGenAI({ apiKey: "AIzaSyAgUUlCFA3LEsp2JaHe2rBQ8t-1Sk8Appc" });
       const response = await ai.models.generateContent({
         model: 'gemini-3-flash-preview',
         contents: textToSend,
