@@ -156,7 +156,6 @@ const CoordinatorDashboard: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isProcessing, setIsProcessing] = useState<string | null>(null);
   const [isResolving, setIsResolving] = useState(false);
-  const [isRefetching, setIsRefetching] = useState(false);
   
   const [broadcastText, setBroadcastText] = useState('');
   const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
@@ -172,7 +171,6 @@ const CoordinatorDashboard: React.FC = () => {
   const fetchData = async (silent = false) => {
     if (!user?.id || !profile?.city) return;
     if (!silent) setIsLoading(true);
-    else setIsRefetching(true);
 
     try {
       const { data: freshProfile, error: pErr } = await supabase
@@ -186,7 +184,6 @@ const CoordinatorDashboard: React.FC = () => {
 
       if (!freshProfile.is_approved) {
         setIsLoading(false);
-        setIsRefetching(false);
         return;
       }
 
@@ -208,7 +205,6 @@ const CoordinatorDashboard: React.FC = () => {
       console.error("Strategic Feed Interrupted:", err); 
     } finally { 
       setIsLoading(false); 
-      setIsRefetching(false);
     }
   };
 
