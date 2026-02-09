@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect, useMemo, memo } from 'react';
 import Header from '../components/layout/Header';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
@@ -112,13 +113,13 @@ const createResponderIcon = (onMission: boolean) => L.divIcon({
 const MapController = ({ incident, assets, surveillanceMode, center, forceZoom }: { incident?: Incident | null, assets?: any[], surveillanceMode?: boolean, center?: [number, number], forceZoom?: number }) => {
   const map = useMap();
   useEffect(() => {
-    if (center) {
+    if (center && !isNaN(center[0])) {
       map.flyTo(center, forceZoom || 13, { duration: 1.5 });
       return;
     }
-    if (!incident) return;
+    if (!incident || isNaN(incident.latitude)) return;
     const points: [number, number][] = [[incident.latitude, incident.longitude]];
-    assets?.forEach(a => { if (a.latitude && a.longitude) points.push([a.latitude, a.longitude]); });
+    assets?.forEach(a => { if (a.latitude && !isNaN(a.latitude)) points.push([a.latitude, a.longitude]); });
     if (points.length > 1) {
       const bounds = L.latLngBounds(points);
       map.fitBounds(bounds, { padding: [50, 50], duration: 1.5 });
@@ -156,7 +157,6 @@ const CoordinatorDashboard: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isProcessing, setIsProcessing] = useState<string | null>(null);
   const [isResolving, setIsResolving] = useState(false);
-  const [isRefetching, setIsRefetching] = useState(false);
   
   const [broadcastText, setBroadcastText] = useState('');
   const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
@@ -172,7 +172,6 @@ const CoordinatorDashboard: React.FC = () => {
   const fetchData = async (silent = false) => {
     if (!user?.id || !profile?.city) return;
     if (!silent) setIsLoading(true);
-    else setIsRefetching(true);
 
     try {
       const { data: freshProfile, error: pErr } = await supabase
@@ -186,7 +185,6 @@ const CoordinatorDashboard: React.FC = () => {
 
       if (!freshProfile.is_approved) {
         setIsLoading(false);
-        setIsRefetching(false);
         return;
       }
 
@@ -195,9 +193,10 @@ const CoordinatorDashboard: React.FC = () => {
       const { data: cData } = await (supabase.from('resource_centers').select('*') as any).eq('city', freshProfile.city);
       const { data: profData } = await (supabase.from('profiles') as any).select('*').eq('city', freshProfile.city).in('role', ['volunteer', 'resource_manager']);
       
-      setReports(rData || []);
+      // Filter out records with invalid coordinates early
+      setReports((rData || []).filter((r: Incident) => !isNaN(r.latitude) && !isNaN(r.longitude)));
       setVolunteers(vData || []);
-      setCenters(cData || []);
+      setCenters((cData || []).filter((c: ResourceCenter) => !isNaN(c.latitude) && !isNaN(c.longitude)));
       setAllResponderProfiles(profData || []);
       
       if (selectedIncident) {
@@ -208,7 +207,6 @@ const CoordinatorDashboard: React.FC = () => {
       console.error("Strategic Feed Interrupted:", err); 
     } finally { 
       setIsLoading(false); 
-      setIsRefetching(false);
     }
   };
 
@@ -219,8 +217,13 @@ const CoordinatorDashboard: React.FC = () => {
       const channel = supabase.channel('coordinator_strategic_sync')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'incidents' }, () => fetchData(true))
         .on('postgres_changes', { event: '*', schema: 'public', table: 'volunteers' }, (payload) => {
+           if (!payload || !payload.new) {
+             fetchData(true);
+             return;
+           }
+
            if (payload.eventType === 'UPDATE') {
-             setVolunteers(prev => prev.map(v => v.id === payload.new.id ? { ...v, ...payload.new } : v));
+             setVolunteers(prev => (prev || []).map(v => v.id === payload.new.id ? { ...v, ...payload.new } : v));
            } else {
              fetchData(true);
            }
@@ -338,7 +341,7 @@ const CoordinatorDashboard: React.FC = () => {
   const activeReports = reports.filter(r => r.status !== 'resolved');
 
   const nearbyAssets = useMemo(() => {
-    if (!selectedIncident) return { volunteers: [], centers: [] };
+    if (!selectedIncident || isNaN(selectedIncident.latitude)) return { volunteers: [], centers: [] };
     const sortedVolunteers = [...volunteers].map(v => {
       const vProfile = allResponderProfiles.find(p => p.id === v.profile_id);
       const activeMissions = reports.filter(r => r.status !== 'resolved' && r.assigned_volunteers?.includes(v.profile_id));
@@ -361,22 +364,28 @@ const CoordinatorDashboard: React.FC = () => {
 
   const assignedAssetsOnMap = useMemo(() => {
     if (!selectedIncident) return [];
-    return nearbyAssets.volunteers.filter(v => selectedIncident.assigned_volunteers?.includes(v.profile_id) && v.latitude && v.longitude);
+    return nearbyAssets.volunteers.filter(v => 
+      selectedIncident.assigned_volunteers?.includes(v.profile_id) && 
+      v.latitude && !isNaN(v.latitude) && 
+      v.longitude && !isNaN(v.longitude)
+    );
   }, [selectedIncident, nearbyAssets]);
 
   const surveillanceAssets = useMemo(() => {
-    return volunteers.filter(v => v.availability && v.latitude && v.longitude);
+    return volunteers.filter(v => v.availability && v.latitude && !isNaN(v.latitude) && v.longitude && !isNaN(v.longitude));
   }, [volunteers]);
 
   const SurveillanceCenter = useMemo((): [number, number] => {
-    if (mapFocusOverride) return mapFocusOverride;
-    if (surveillanceAssets.length > 0 && surveillanceAssets[0].latitude && surveillanceAssets[0].longitude) {
-      return [surveillanceAssets[0].latitude!, surveillanceAssets[0].longitude!];
+    if (mapFocusOverride && !isNaN(mapFocusOverride[0])) return mapFocusOverride;
+    if (surveillanceAssets.length > 0) {
+      const first = surveillanceAssets[0];
+      return [first.latitude!, first.longitude!];
     }
     return INDIA_CENTER;
   }, [surveillanceAssets, mapFocusOverride]);
 
   const locateVolunteerOnMap = (lat: number, lng: number) => {
+    if (isNaN(lat) || isNaN(lng)) return;
     setViewingVolunteer(null);
     setIsSurveillanceActive(true);
     setMapFocusOverride([lat, lng]);
@@ -543,7 +552,7 @@ const CoordinatorDashboard: React.FC = () => {
                  <div className="h-[500px] w-full bg-white rounded-[3rem] border border-slate-200 shadow-2xl overflow-hidden relative animate-in zoom-in duration-300">
                     <MapContainer 
                       center={SurveillanceCenter} 
-                      zoom={mapFocusOverride ? 16 : (SurveillanceCenter[0] !== 20.5937 ? 12 : 5)} 
+                      zoom={mapFocusOverride ? 16 : (SurveillanceCenter[0] !== INDIA_CENTER[0] ? 12 : 5)} 
                       className="h-full w-full"
                       zoomControl={false}
                     >
@@ -600,7 +609,7 @@ const CoordinatorDashboard: React.FC = () => {
                   {volunteers.map(v => {
                     const vProfile = allResponderProfiles.find(p => p.id === v.profile_id);
                     const isOnline = vProfile?.is_online;
-                    const hasSignal = v.latitude && v.longitude;
+                    const hasSignal = v.latitude && !isNaN(v.latitude) && v.longitude && !isNaN(v.longitude);
                     return (
                       <div key={v.id} className="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-sm hover:shadow-xl transition-all group relative overflow-hidden">
                           <div className={cn("absolute right-0 top-0 p-8 opacity-5", v.status === 'on_mission' ? "text-blue-600" : "text-slate-400")}>
@@ -769,7 +778,7 @@ const CoordinatorDashboard: React.FC = () => {
                      <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100">
                         <h4 className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2 flex items-center gap-2"><Info size={14} /> Bio Intel</h4>
                         <p className="text-xs font-bold text-slate-600 leading-relaxed italic">
-                           {viewingVolunteer.bio ? `"${viewingVolunteer.bio}"` : "No institutional bio synchronized."}
+                           {viewingVolunteer.bio ? `"${viewingVolunteer.bio}"` : "No institutional bio provided by responder."}
                         </p>
                      </div>
                   </div>
@@ -839,7 +848,7 @@ const CoordinatorDashboard: React.FC = () => {
 
         {selectedIncident && (
           <div className="fixed inset-0 z-[2000] bg-slate-950/95 backdrop-blur-2xl flex items-center justify-center p-4">
-            <div className="bg-white w-full max-w-7xl rounded-[4rem] shadow-2xl overflow-hidden flex flex-col lg:flex-row max-h-[95vh] animate-in zoom-in duration-300 border border-white/20">
+            <div className="bg-white w-full max-w-7xl rounded-[4rem] shadow-2xl overflow-hidden animate-in zoom-in duration-300 border border-white/20 flex flex-col lg:flex-row max-h-[95vh]">
               
               <div className="lg:w-1/4 bg-slate-950 p-10 text-white flex flex-col border-r border-white/5 overflow-y-auto">
                 <div className="flex justify-between items-center mb-8">

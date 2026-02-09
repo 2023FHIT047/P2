@@ -63,6 +63,7 @@ const LiveMap: React.FC = () => {
     high: TACTICAL_ICON('orange'),
     medium: TACTICAL_ICON('yellow'),
     low: TACTICAL_ICON('blue'),
+    reported: TACTICAL_ICON('gold'), // New color for pending reports
     resolved: TACTICAL_ICON('grey'),
     center: TACTICAL_ICON('green')
   }), []);
@@ -71,8 +72,9 @@ const LiveMap: React.FC = () => {
     const { data: incData } = await (supabase.from('incidents').select('*') as any).order('created_at', { ascending: false });
     const { data: centData } = await (supabase.from('resource_centers').select('*') as any);
     
+    // ALLOW 'reported' incidents to be visible on the map
     setIncidents((incData || []).filter((i: any) => 
-      (i.status === 'active' || i.status === 'resolved') && 
+      (i.status === 'active' || i.status === 'resolved' || i.status === 'reported') && 
       typeof i.latitude === 'number' && typeof i.longitude === 'number'
     ));
     setCenters((centData || []).filter((c: any) => 
@@ -136,7 +138,9 @@ const LiveMap: React.FC = () => {
                 className={`p-4 rounded-2xl border cursor-pointer transition-all ${activeIncident?.id === incident.id ? 'border-red-500 bg-red-50' : 'border-slate-100 bg-white'}`}
               >
                 <div className="flex justify-between items-center mb-1">
-                  <span className={`px-2 py-0.5 rounded text-[8px] font-black uppercase ${incident.severity === 'critical' ? 'bg-red-600 text-white' : 'bg-orange-500 text-white'}`}>{incident.severity}</span>
+                  <span className={`px-2 py-0.5 rounded text-[8px] font-black uppercase ${incident.status === 'reported' ? 'bg-amber-500 text-white' : incident.severity === 'critical' ? 'bg-red-600 text-white' : 'bg-orange-500 text-white'}`}>
+                    {incident.status === 'reported' ? 'PENDING' : incident.severity}
+                  </span>
                 </div>
                 <h3 className="font-black text-slate-900 text-xs mb-1 uppercase tracking-tight">{incident.title}</h3>
                 <div className="flex items-center gap-1 text-[9px] text-slate-400 font-bold"><Clock size={10} /> {formatDateTime(incident.created_at)}</div>
@@ -169,20 +173,31 @@ const LiveMap: React.FC = () => {
             <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="&copy; OSM" />
             
             {/* INCIDENT MARKERS */}
-            {incidents.map((incident) => (
-              <Marker 
-                key={incident.id} 
-                position={[incident.latitude, incident.longitude]} 
-                icon={incident.status === 'resolved' ? mapIcons.resolved : ((mapIcons as any)[incident.severity] || mapIcons.low)}
-              >
-                <Popup closeButton={false}>
-                  <div className="min-w-[150px] p-1">
-                    <h4 className="font-black text-slate-900 mb-1 uppercase text-xs">{incident.title}</h4>
-                    <p className="text-[10px] text-slate-600 leading-tight italic">"{incident.description}"</p>
-                  </div>
-                </Popup>
-              </Marker>
-            ))}
+            {incidents.map((incident) => {
+              let icon = mapIcons.low;
+              if (incident.status === 'resolved') icon = mapIcons.resolved;
+              else if (incident.status === 'reported') icon = mapIcons.reported;
+              else if ((mapIcons as any)[incident.severity]) icon = (mapIcons as any)[incident.severity];
+
+              return (
+                <Marker 
+                  key={incident.id} 
+                  position={[incident.latitude, incident.longitude]} 
+                  icon={icon}
+                >
+                  <Popup closeButton={false}>
+                    <div className="min-w-[150px] p-1">
+                      <div className="flex items-center gap-2 mb-1">
+                        <div className={`w-2 h-2 rounded-full ${incident.status === 'reported' ? 'bg-amber-500' : 'bg-red-500'}`}></div>
+                        <h4 className="font-black text-slate-900 uppercase text-xs">{incident.title}</h4>
+                      </div>
+                      <p className="text-[10px] text-slate-600 leading-tight italic mb-2">"{incident.description}"</p>
+                      <p className="text-[8px] font-black uppercase text-slate-400 tracking-widest">Status: {incident.status}</p>
+                    </div>
+                  </Popup>
+                </Marker>
+              );
+            })}
 
             {/* CENTER MARKERS */}
             {centers.map((center) => (

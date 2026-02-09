@@ -1,7 +1,6 @@
-import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
-import { supabase } from '../integrations/supabase/client';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Profile, UserRole } from '../types';
-import { useQueryClient } from '@tanstack/react-query';
+import { supabase } from '../integrations/supabase/client';
 
 interface AuthContextType {
   user: any | null;
@@ -10,132 +9,72 @@ interface AuthContextType {
   signOut: () => Promise<void>;
   role: UserRole | null;
   updateProfile: (updates: Partial<Profile>) => Promise<void>;
+  setPrototypeRole: (role: UserRole) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+// Valid UUID format for prototype identities
+const ROLE_EMAILS: Record<UserRole, string> = {
+  admin: 'admin@crisislink.prototype',
+  coordinator: 'coordinator@crisislink.prototype',
+  volunteer: 'volunteer@crisislink.prototype',
+  resource_manager: 'manager@crisislink.prototype',
+  community: 'citizen@crisislink.prototype'
+};
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<any | null>(null);
+  const [activeRole, setActiveRole] = useState<UserRole>(() => {
+    return (localStorage.getItem('prototype_role') as UserRole) || 'admin';
+  });
+  
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
-  const queryClient = useQueryClient();
-  const initialized = useRef(false);
 
-  const purgeSession = () => {
-    // Immediate UI reset
-    setUser(null);
-    setProfile(null);
+  const fetchProfile = async (role: UserRole) => {
+    setLoading(true);
+    const { data } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('email', ROLE_EMAILS[role])
+      .single();
+    
+    if (data) {
+      setProfile(data as Profile);
+    }
     setLoading(false);
-    
-    try {
-      // Precise cleanup of auth-related storage
-      const keys = Object.keys(localStorage);
-      for (const key of keys) {
-        if (key.includes('supabase.auth.token') || key.startsWith('sb-')) {
-          localStorage.removeItem(key);
-        }
-      }
-    } catch (e) {
-      console.error("Storage purge error:", e);
-    }
-  };
-
-  const fetchProfile = async (uId: string, metadata: any) => {
-    const fallbackProfile: Profile = {
-      id: uId,
-      email: metadata?.email || '',
-      role: (metadata?.role as UserRole) || 'community',
-      city: metadata?.city || 'Unspecified',
-      full_name: metadata?.full_name || 'Responder',
-      phone_number: metadata?.phone_number || '',
-      is_approved: metadata?.is_approved || metadata?.role === 'community',
-      is_online: false,
-      assigned_center_id: metadata?.assigned_center_id
-    };
-    
-    if (!profile) {
-      setProfile(fallbackProfile);
-    }
-
-    try {
-      const { data, error } = await supabase.from('profiles')
-        .select('*')
-        .eq('id', uId)
-        .single();
-      
-      if (!error && data) {
-        setProfile(data);
-      }
-    } catch (e) {
-      console.debug("Profile background sync notice:", e);
-    }
-  };
-
-  const initAuth = async () => {
-    if (initialized.current) return;
-    initialized.current = true;
-
-    try {
-      const { data: { session } } = await supabase.auth.getSession();
-      
-      if (session?.user) {
-        setUser(session.user);
-        await fetchProfile(session.user.id, session.user.user_metadata);
-      }
-    } catch (err) {
-      console.error("Auth init error:", err);
-      purgeSession();
-    } finally {
-      setLoading(false);
-    }
   };
 
   useEffect(() => {
-    initAuth();
+    fetchProfile(activeRole);
+    localStorage.setItem('prototype_role', activeRole);
+  }, [activeRole]);
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
-        const u = session?.user;
-        if (u) {
-          setUser(u);
-          await fetchProfile(u.id, u.user_metadata);
-        }
-        setLoading(false);
-      } else if (event === 'SIGNED_OUT') {
-        purgeSession();
-        queryClient.clear();
-      }
-    });
-
-    return () => subscription.unsubscribe();
-  }, [queryClient]);
+  const setPrototypeRole = (role: UserRole) => {
+    setActiveRole(role);
+  };
 
   const updateProfile = async (updates: Partial<Profile>) => {
     if (!profile) return;
-    setProfile(prev => prev ? { ...prev, ...updates } : null);
+    const { error } = await supabase.from('profiles').update(updates).eq('id', profile.id);
+    if (!error) {
+      setProfile(prev => prev ? { ...prev, ...updates } : null);
+    }
   };
 
   const signOut = async () => {
-    // Performance optimization: Reset UI and clear local storage FIRST
-    purgeSession();
-    queryClient.clear();
-    
-    // Perform network sign-out in background
-    try {
-      supabase.auth.signOut();
-    } catch (err) {
-      console.warn("Supabase background signOut error:", err);
-    }
+    setActiveRole('community');
   };
 
   return (
     <AuthContext.Provider value={{ 
-      user, 
+      user: profile ? { id: profile.id, email: profile.email } : null, 
       profile, 
       loading, 
       signOut, 
-      role: profile?.role || user?.user_metadata?.role || null, 
-      updateProfile 
+      role: activeRole, 
+      updateProfile,
+      setPrototypeRole
     }}>
       {children}
     </AuthContext.Provider>

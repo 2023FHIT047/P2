@@ -10,7 +10,7 @@ import {
   ChevronRight, 
   Map as MapIcon, 
   Loader2, 
-  Maximize2,
+  Maximize2, 
   Minimize2,
   Target,
   ArrowLeft,
@@ -46,6 +46,14 @@ const MapInvalidator = () => {
   return null;
 };
 
+const MapController = ({ center, zoom }: { center: [number, number], zoom: number }) => {
+  const map = useMap();
+  useEffect(() => {
+    map.setView(center, zoom, { animate: true });
+  }, [center, zoom, map]);
+  return null;
+};
+
 const CommunityDashboard: React.FC = () => {
   const { profile, user } = useAuth();
   const [activeTab, setActiveTab] = useState<TabType>('feed');
@@ -58,7 +66,11 @@ const CommunityDashboard: React.FC = () => {
     const { data: repData } = await (supabase.from('incidents').select('*') as any).order('created_at', { ascending: false });
     const { data: centData } = await (supabase.from('resource_centers').select('*') as any);
     
-    setReports((repData || []).filter((r: any) => typeof r.latitude === 'number' && typeof r.longitude === 'number'));
+    // Include reported incidents
+    setReports((repData || []).filter((r: any) => 
+      typeof r.latitude === 'number' && typeof r.longitude === 'number' &&
+      (r.status === 'active' || r.status === 'reported' || r.status === 'resolved')
+    ));
     setCenters((centData || []).filter((c: any) => typeof c.latitude === 'number' && typeof c.longitude === 'number'));
     setIsLoading(false);
   };
@@ -80,6 +92,14 @@ const CommunityDashboard: React.FC = () => {
     if (activeTab === 'feed') return feedReports;
     return reports.filter(r => (r.city || '').toLowerCase() === (profile?.city || '').toLowerCase());
   }, [activeTab, myReports, feedReports, reports, profile?.city]);
+
+  // Dynamically calculate map center: Prefer latest mission, then user city center, then India center
+  const initialMapState = useMemo(() => {
+    if (visibleReports.length > 0) {
+      return { center: [visibleReports[0].latitude, visibleReports[0].longitude] as [number, number], zoom: 12 };
+    }
+    return { center: INDIA_CENTER, zoom: 4 };
+  }, [visibleReports]);
 
   return (
     <div className="min-h-screen bg-[#f8fafc]">
@@ -131,11 +151,12 @@ const CommunityDashboard: React.FC = () => {
                   visibleReports.length > 0 ? (
                     visibleReports.map((report) => (
                       <div key={report.id} className="bg-white p-10 border border-slate-200 shadow-sm rounded-[2.5rem] hover:shadow-xl transition-all group overflow-hidden relative">
-                        <div className={cn("absolute left-0 top-0 bottom-0 w-2", getSeverityColor(report.severity).split(' ')[0])}></div>
+                        <div className={cn("absolute left-0 top-0 bottom-0 w-2", report.status === 'reported' ? 'bg-amber-500' : getSeverityColor(report.severity).split(' ')[0])}></div>
                         <div className="flex justify-between items-start mb-6">
                           <div className="flex gap-3">
-                             <span className={cn("px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest shadow-sm", getSeverityColor(report.severity))}>{report.severity}</span>
-                             {report.status === 'reported' && <span className="bg-amber-100 text-amber-800 px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest border border-amber-200">Awaiting Vetting</span>}
+                             <span className={cn("px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest shadow-sm", report.status === 'reported' ? 'bg-amber-100 text-amber-800 border border-amber-200' : getSeverityColor(report.severity))}>
+                               {report.status === 'reported' ? 'Awaiting Vetting' : report.severity}
+                             </span>
                              {activeTab === 'feed' && <span className="bg-slate-100 text-slate-600 px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest border border-slate-200">Reporter: {report.reporter_name?.split(' ')[0] || 'Citizen'}</span>}
                           </div>
                           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1"><Clock size={12} /> {formatDateTime(report.created_at)}</span>
@@ -193,8 +214,9 @@ const CommunityDashboard: React.FC = () => {
                </div>
                
                <div className="flex-grow rounded-[2rem] overflow-hidden bg-slate-100 border border-slate-200 relative shadow-inner">
-                  <MapContainer center={INDIA_CENTER} zoom={4} className="w-full h-full" zoomControl={false}>
+                  <MapContainer center={initialMapState.center} zoom={initialMapState.zoom} className="w-full h-full" zoomControl={false}>
                     <MapInvalidator />
+                    <MapController center={initialMapState.center} zoom={initialMapState.zoom} />
                     <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; OSM' />
                     
                     {/* VISIBLE INCIDENT MARKERS */}
@@ -262,7 +284,7 @@ const CommunityDashboard: React.FC = () => {
               </button>
            </div>
            <div className="flex-grow">
-             <MapContainer center={INDIA_CENTER} zoom={5} className="w-full h-full">
+             <MapContainer center={initialMapState.center} zoom={initialMapState.zoom} className="w-full h-full">
                 <MapInvalidator />
                 <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; OSM' />
                 {visibleReports.map(report => (

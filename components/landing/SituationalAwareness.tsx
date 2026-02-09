@@ -16,6 +16,15 @@ const tacticalIcon = new L.Icon({
   shadowSize: [41, 41]
 });
 
+const reportedIcon = new L.Icon({
+  iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-gold.png',
+  shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
+  iconSize: [25, 41],
+  iconAnchor: [12, 41],
+  popupAnchor: [1, -34],
+  shadowSize: [41, 41]
+});
+
 const centerIcon = new L.Icon({
   iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-green.png',
   shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
@@ -56,8 +65,9 @@ const SituationalAwareness: React.FC = () => {
 
   useEffect(() => {
     const fetchTacticalData = async () => {
+      // INCLUDE 'reported' status so new signals show up immediately
       const { data: incData } = await (supabase.from('incidents').select('*') as any)
-        .eq('status', 'active')
+        .in('status', ['active', 'reported'])
         .order('created_at', { ascending: false })
         .limit(8);
       
@@ -127,7 +137,9 @@ const SituationalAwareness: React.FC = () => {
                     )}
                   >
                     <div className="flex justify-between items-start mb-3">
-                      <span className={cn("text-[8px] font-black uppercase px-2 py-0.5 rounded shadow-sm", getSeverityColor(inc.severity))}>{inc.severity}</span>
+                      <span className={cn("text-[8px] font-black uppercase px-2 py-0.5 rounded shadow-sm", inc.status === 'reported' ? 'bg-amber-500 text-white' : getSeverityColor(inc.severity))}>
+                        {inc.status === 'reported' ? 'PENDING' : inc.severity}
+                      </span>
                       <span className="text-[8px] font-bold text-slate-300 uppercase flex items-center gap-1"><Clock size={10} /> {formatDateTime(inc.created_at)}</span>
                     </div>
                     <h4 className="text-sm font-black text-slate-900 uppercase leading-tight mb-2 group-hover/card:text-red-600 transition-colors">{inc.title}</h4>
@@ -168,13 +180,13 @@ const SituationalAwareness: React.FC = () => {
               
               {/* INCIDENT MARKERS */}
               {incidents.map(inc => (
-                <Marker key={inc.id} position={[inc.latitude, inc.longitude]} icon={tacticalIcon}>
+                <Marker key={inc.id} position={[inc.latitude, inc.longitude]} icon={inc.status === 'reported' ? reportedIcon : tacticalIcon}>
                   <Popup closeButton={false}>
                     <div className="p-2 min-w-[140px]">
                       <p className="text-[11px] font-black text-slate-900 uppercase border-b border-slate-100 pb-1 mb-1.5">{inc.title}</p>
                       <p className="text-[9px] font-bold text-slate-500 uppercase italic leading-tight mb-2">"{inc.description.slice(0, 60)}..."</p>
                       <div className="flex items-center gap-1 text-[8px] font-black text-red-600 uppercase">
-                        <MapPin size={10} /> {inc.city}
+                        <MapPin size={10} /> {inc.city} ({inc.status})
                       </div>
                     </div>
                   </Popup>
