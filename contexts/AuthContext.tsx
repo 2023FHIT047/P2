@@ -22,25 +22,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const initialized = useRef(false);
 
   const purgeSession = () => {
-    // Immediate UI reset
+    // Immediate UI reset for zero-latency logout
     setUser(null);
     setProfile(null);
     setLoading(false);
     
     try {
-      // Precise cleanup of auth-related storage
+      // Direct cleanup of auth-related storage keys
+      localStorage.removeItem('sb-buazeamlpvebxbxghrml-auth-token');
       const keys = Object.keys(localStorage);
       for (const key of keys) {
-        if (key.includes('supabase.auth.token') || key.startsWith('sb-')) {
+        if (key.includes('supabase.auth.token')) {
           localStorage.removeItem(key);
         }
       }
     } catch (e) {
-      console.error("Storage purge error:", e);
+      console.error("Cache purge error:", e);
     }
   };
 
   const fetchProfile = async (uId: string, metadata: any) => {
+    // Fast-path: Set profile from metadata immediately to unblock UI
     const fallbackProfile: Profile = {
       id: uId,
       email: metadata?.email || '',
@@ -53,10 +55,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       assigned_center_id: metadata?.assigned_center_id
     };
     
-    if (!profile) {
-      setProfile(fallbackProfile);
-    }
+    setProfile(fallbackProfile);
 
+    // Background sync: Fetch fresh data from DB
     try {
       const { data, error } = await supabase.from('profiles')
         .select('*')
@@ -67,7 +68,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setProfile(data);
       }
     } catch (e) {
-      console.debug("Profile background sync notice:", e);
+      console.debug("Background profile sync delayed:", e);
     }
   };
 
@@ -83,7 +84,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await fetchProfile(session.user.id, session.user.user_metadata);
       }
     } catch (err) {
-      console.error("Auth init error:", err);
+      console.error("Auth hydration error:", err);
       purgeSession();
     } finally {
       setLoading(false);
@@ -116,15 +117,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const signOut = async () => {
-    // Performance optimization: Reset UI and clear local storage FIRST
+    // Step 1: Nuclear purge of local state for instant feedback
     purgeSession();
     queryClient.clear();
     
-    // Perform network sign-out in background
+    // Step 2: Background network cleanup
     try {
       supabase.auth.signOut();
     } catch (err) {
-      console.warn("Supabase background signOut error:", err);
+      console.warn("Sign-out network error:", err);
     }
   };
 
